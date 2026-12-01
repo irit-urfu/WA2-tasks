@@ -10,23 +10,6 @@
 3. Нужны Git и Docker. Запуск: `docker compose up -d` → http://localhost:8080 (лента), http://localhost:8080/api/docs (API).
 4. Проверка: `docker compose ps` — пять сервисов работают.
 
-## Архитектура Boardy
-
-- **Laravel** владеет пользователями, сессиями и объявлениями в базе `boardy`; отдаёт SSR и выдаёт браузеру короткий RS256-токен для API комментариев.
-- **FastAPI** владеет CRUD комментариев в отдельной базе `boardy_api`, проверяет JWT публичным ключом и обслуживает WebSocket `/ws`.
-- **Redis Pub/Sub** передаёт `new_post`, `user.renamed`, `new_comment`, `update_comment`, `delete_comment`. Каждая FastAPI-копия получает событие и рассылает его своим WebSocket-клиентам.
-- **Redis** также содержит кэш фрагмента ленты Laravel и списков комментариев FastAPI. Изменение данных инвалидирует соответствующий кэш. Сессии Laravel остаются в MySQL.
-- Пара ключей JWT создаётся локально в `infra/keys` при запуске PHP; PEM-файлы не коммитятся. FastAPI получает только публичный ключ.
-
-Для существующей базы после обновления выполнить один раз:
-
-```bash
-docker compose exec -T mysql mysql -uroot -proot < infra/mysql/01-boardy-api.sql
-docker compose exec -T mysql mysql -uroot -proot < infra/mysql/migrate-comments-from-boardy.sql
-```
-
-Масштабирование приложения: `docker compose up -d --scale php=2 --scale api=2`. Динамические upstream-пулы nginx получают новые адреса через Docker DNS.
-
 ## Структура репозитория
 | Путь | Что там |
 |---|---|
@@ -48,7 +31,6 @@ docker compose exec -T mysql mysql -uroot -proot < infra/mysql/migrate-comments-
 | 5 | [Скилл выявления НФТ и журналы Boardy](lab/lab5/task.md) | 11.11.2026, 14:00 |
 | 6 | [Приборы Boardy: панель, оповещения и проверка учением](lab/lab6/task.md) | 25.11.2026, 14:00 |
 | 7 | [Трассировка запросов Boardy: Laravel и FastAPI](lab/lab7/task.md) | 25.11.2026, 14:00 |
-| 8 | [Копии и кэш Boardy: масштабирование без потери комментариев](lab/lab8/task.md) | 02.12.2026, 14:00 |
 
 ## Как выполнять и сдавать
 Ветка `labN` → коммиты → Pull request в `main`, в описании `Closes #<номер задачи>`. Сдано в срок, если PR открыт до срока (время GitHub). Подробно — https://ai-info.ru
