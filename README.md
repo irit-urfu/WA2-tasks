@@ -49,7 +49,7 @@ docker compose exec -T mysql mysql -uroot -proot < infra/mysql/migrate-comments-
 | 6 | [Приборы Boardy: панель, оповещения и проверка учением](lab/lab6/task.md) | 25.11.2026, 14:00 |
 | 7 | [Трассировка запросов Boardy: Laravel и FastAPI](lab/lab7/task.md) | 25.11.2026, 14:00 |
 | 8 | [Копии и кэш Boardy: масштабирование без потери комментариев](lab/lab8/task.md) | 09.12.2026, 14:00 |
-| 9 | [Kubernetes для Boardy](lab/lab9/task.md) | 16.12.2026, 14:00 |
+| 9 | [Kubernetes для Boardy](lab/lab9/task.md) | 09.12.2026, 14:00 |
 
 ## Как выполнять и сдавать
 Ветка `labN` → коммиты → Pull request в `main`, в описании `Closes #<номер задачи>`. Сдано в срок, если PR открыт до срока (время GitHub). Подробно — https://ai-info.ru

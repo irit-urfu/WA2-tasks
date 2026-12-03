@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const base = process.env.BOARDY_BASE || 'http://127.0.0.1:18090';
-const wsUrl = base.replace(/^http/, 'ws') + '/api/ws';
+const wsUrl = process.env.BOARDY_WS || base.replace(/^http/, 'ws') + '/api/ws';
+const wsReconnectUrl = process.env.BOARDY_WS_RECONNECT || wsUrl;
 const duration = Number(process.argv[2] || 75);
 const outputPath = process.argv[3] || 'rollout-load.json';
 const startedAt = new Date().toISOString();
@@ -12,9 +13,11 @@ const ws = { opens: 0, closes: 0, errors: 0 };
 let socket;
 let stopped = false;
 
+let firstConnection = true;
 function connectWs() {
   if (stopped) return;
-  socket = new WebSocket(wsUrl);
+  socket = new WebSocket(firstConnection ? wsUrl : wsReconnectUrl);
+  firstConnection = false;
   socket.onopen = () => { ws.opens++; };
   socket.onclose = () => {
     ws.closes++;
@@ -98,7 +101,7 @@ const output = {
   p95: percentile(.95),
   max: percentile(1),
   releases,
-  websocket: ws,
+  websocket: { ...ws, initialUrl: wsUrl, reconnectUrl: wsReconnectUrl },
   failedSamples: results.filter(x => x.status === 0 || x.status >= 500 || x.sessionError).slice(0, 20),
 };
 fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });

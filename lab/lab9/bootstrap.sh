@@ -2,11 +2,24 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+KUBECTL=${KUBECTL:-kubectl}
+CONTEXT=${CONTEXT:-k3d-boardy-lab9}
 START=$(date +%s)
 mkdir -p "$ROOT/lab/lab9/evidence"
 
 bash "$ROOT/lab/lab9/create-cluster.sh"
 CLUSTER_READY=$(date +%s)
+"$KUBECTL" --context "$CONTEXT" apply -f "$ROOT/lab/lab9/k8s/00-config.yaml"
+if ! "$KUBECTL" --context "$CONTEXT" -n boardy get secret boardy-comment-jwt >/dev/null 2>&1; then
+  if [ ! -r "$ROOT/infra/keys/comments-private.pem" ] || [ ! -r "$ROOT/infra/keys/comments-public.pem" ]; then
+    echo 'Нет Secret и PEM-файлов ДЗ 8. Скопируйте существующие ключи или создайте новую пару по инструкции только для новой установки.' >&2
+    exit 1
+  fi
+  "$KUBECTL" --context "$CONTEXT" -n boardy create secret generic boardy-comment-jwt \
+    --from-file=comments-private.pem="$ROOT/infra/keys/comments-private.pem" \
+    --from-file=comments-public.pem="$ROOT/infra/keys/comments-public.pem" \
+    --dry-run=client -o yaml | "$KUBECTL" --context "$CONTEXT" apply -f -
+fi
 bash "$ROOT/lab/lab9/build.sh"
 IMAGES_READY=$(date +%s)
 bash "$ROOT/lab/lab9/deploy.sh"

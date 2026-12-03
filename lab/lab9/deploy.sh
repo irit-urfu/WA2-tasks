@@ -18,7 +18,20 @@ if ! k -n boardy get secret boardy-comment-jwt >/dev/null 2>&1; then
   echo 'Отсутствует Secret boardy-comment-jwt. Создайте его из ключей ДЗ 8 перед deploy.' >&2
   exit 1
 fi
-k apply -f "$ROOT/lab/lab9/k8s/20-migrate.yaml"
+if k -n boardy get job boardy-migrate-v1 >/dev/null 2>&1; then
+  COMPLETE=$(k -n boardy get job boardy-migrate-v1 -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}')
+  FAILED=$(k -n boardy get job boardy-migrate-v1 -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}')
+  if [ "$COMPLETE" = "True" ]; then
+    echo 'Job boardy-migrate-v1 уже завершена; повторный apply не требуется'
+  elif [ "$FAILED" = "True" ]; then
+    k -n boardy delete job boardy-migrate-v1
+    k apply -f "$ROOT/lab/lab9/k8s/20-migrate.yaml"
+  else
+    echo 'Job boardy-migrate-v1 уже существует и выполняется; жду её завершения'
+  fi
+else
+  k apply -f "$ROOT/lab/lab9/k8s/20-migrate.yaml"
+fi
 if ! k -n boardy wait --for=condition=complete job/boardy-migrate-v1 --timeout=300s; then
   k -n boardy logs job/boardy-migrate-v1 --tail=200
   exit 1

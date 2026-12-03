@@ -108,7 +108,9 @@ try {
   check('CREATE', result.status === 201 && result.json.body === 'E2E initial', `${result.status}, id=${result.json.id}`);
   const id = result.json.id;
   result = await api(`/api/comments/${id}`, { method: 'PUT', token: user2.token, body: { body: 'forbidden' } });
-  check('403', result.status === 403, String(result.status));
+  const forbiddenUpdate = result.status;
+  result = await api(`/api/comments/${id}`, { method: 'DELETE', token: user2.token });
+  check('403', forbiddenUpdate === 403 && result.status === 403, `PUT=${forbiddenUpdate}, DELETE=${result.status}`);
   result = await api('/api/ads/1/comments');
   const miss1 = result.cache;
   result = await api('/api/ads/1/comments');
