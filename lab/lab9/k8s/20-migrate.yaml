@@ -1,0 +1,61 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: boardy-migrate-v1
+  namespace: boardy
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        app: migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: boardy-php:v1
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+
+              MAX_ATTEMPTS=30
+
+              echo "Проверяю подключение к MySQL"
+              attempt=0
+              until php -r '
+                try {
+                  $dsn = sprintf(
+                    "mysql:host=%s;dbname=%s",
+                    getenv("DB_HOST"),
+                    getenv("DB_DATABASE")
+                  );
+                  new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD"));
+                } catch (Throwable $e) {
+                  fwrite(STDERR, "MySQL: ".$e->getMessage().PHP_EOL);
+                  exit(1);
+                }
+              '; do
+                attempt=$((attempt + 1))
+                if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+                  echo "MySQL не стала доступна после $MAX_ATTEMPTS попыток" >&2
+                  exit 1
+                fi
+                echo "MySQL пока недоступна: попытка $attempt/$MAX_ATTEMPTS"
+                sleep 2
+              done
+
+              echo "MySQL доступна. Запускаю миграции"
+              php artisan migrate --force
+
+              echo "Миграции завершены. Запускаю seed"
+              php artisan db:seed --force
+
+              echo "Инициализация Boardy завершена"
+          envFrom:
+            - configMapRef:
+                name: boardy-config
+            - secretRef:
+                name: boardy-auth
