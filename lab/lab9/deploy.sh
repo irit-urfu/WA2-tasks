@@ -36,7 +36,10 @@ if ! k -n boardy wait --for=condition=complete job/boardy-migrate-v1 --timeout=3
   k -n boardy logs job/boardy-migrate-v1 --tail=200
   exit 1
 fi
+k apply -f "$ROOT/lab/lab9/k8s/50-rabbitmq.yaml"
+k -n boardy rollout status deployment/rabbitmq --timeout=300s
 k apply -f "$ROOT/lab/lab9/k8s/30-apps.yaml"
+k -n boardy rollout restart deployment/php deployment/api deployment/nginx
 k -n boardy rollout status deployment/php --timeout=300s
 k -n boardy rollout status deployment/api --timeout=300s
 k -n boardy rollout status deployment/nginx --timeout=300s

@@ -38,6 +38,9 @@ data:
   COMMENT_JWT_PUBLIC_KEY: /keys/comments-public.pem
   FORWARDED_ALLOW_IPS: "*"
   PYTHONUNBUFFERED: "1"
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USER: boardy
 ---
 apiVersion: v1
 kind: Secret
@@ -50,6 +53,7 @@ stringData:
   DB_PASSWORD: boardy
   MYSQL_PASSWORD: boardy
   MYSQL_ROOT_PASSWORD: root
+  RABBITMQ_PASSWORD: boardy
 ---
 apiVersion: v1
 kind: ConfigMap

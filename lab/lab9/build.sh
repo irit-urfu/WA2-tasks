@@ -15,6 +15,7 @@ printf 'FROM coredns/coredns:1.14.3\n' | docker build --platform linux/amd64 --p
   --tag rancher/mirrored-coredns-coredns:1.14.3 -
 docker pull rancher/local-path-provisioner:v0.0.36
 docker pull rancher/klipper-lb:v0.4.17
+docker pull rabbitmq:4-management
 for release in v1 v2; do
   docker build -f services/php/Dockerfile.k8s --build-arg "RELEASE=$release" -t "boardy-php:$release" services/php
   docker build -f services/api/Dockerfile -t "boardy-api:$release" services/api
@@ -30,7 +31,8 @@ docker image save --platform linux/amd64 --output "$ARCHIVE" \
   rancher/mirrored-metrics-server:v0.8.1 \
   rancher/mirrored-coredns-coredns:1.14.3 \
   rancher/local-path-provisioner:v0.0.36 \
-  rancher/klipper-lb:v0.4.17
+  rancher/klipper-lb:v0.4.17 \
+  rabbitmq:4-management
 "$K3D" image import --cluster "$CLUSTER" --mode direct "$ARCHIVE"
 for selector in 'k8s-app=kube-dns' 'k8s-app=metrics-server' 'app=local-path-provisioner'; do
   "$KUBECTL" --context "k3d-$CLUSTER" -n kube-system delete pod -l "$selector" --wait=false

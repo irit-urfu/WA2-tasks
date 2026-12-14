@@ -6,27 +6,41 @@ use App\Models\Ad;
 use App\Models\Category;
 use App\Models\User;
 use App\Support\Metrics;
+use App\Support\RabbitMQ;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 
 class AdController extends Controller
 {
     public function index(Request $request)
     {
-        usleep(300000);
+        $feedKey = 'feed:q:'.md5((string) $request->query('q', ''))
+            .':page:'.max(1, (int) $request->query('page', 1));
+        $cacheEnabled = filter_var(env('FEED_CACHE_ENABLED', true), FILTER_VALIDATE_BOOL);
+        $cacheHit = $cacheEnabled && Cache::tags(['feed'])->has($feedKey);
 
-        var_dump($request->all());
+        $load = function () use ($request) {
+            $ads = Ad::with(['user', 'category'])
+                ->when($request->q, function ($query) use ($request) {
+                    $query->where('title', 'like', "%{$request->q}%")
+                        ->orWhere('description', 'like', "%{$request->q}%");
+                })
+                ->latest()
+                ->paginate(10)
+                ->withQueryString();
 
-        $ads = Ad::with(['user', 'category'])
-            ->when($request->q, function ($query) use ($request) {
-                $query->where('title', 'like', "%{$request->q}%")
-                    ->orWhere('description', 'like', "%{$request->q}%");
-            })
-            ->latest()
-            ->paginate(10)
-            ->withQueryString();
+            return view('feed-list', ['ads' => $ads])->render();
+        };
 
-        return view('feed', compact('ads'));
+        $feedContent = $cacheEnabled
+            ? Cache::tags(['feed'])->remember($feedKey, 30, $load)
+            : $load();
+        $categories = \App\Models\Category::orderBy('name')->get();
+
+        return response()->view('feed', compact('feedContent', 'categories'))
+            ->header('X-Feed-Cache', $cacheHit ? 'hit' : 'miss');
     }
 
     public function create()
@@ -52,20 +66,32 @@ class AdController extends Controller
             'status' => 'active',
         ]);
 
-        foreach (User::all() as $recipient) {
-            Mail::raw("Новое объявление: {$ad->title}", function ($message) use ($recipient) {
-                $message->to($recipient->email)->subject('Новое объявление на Boardy');
+        Log::channel('audit')->info('ad_created', ['user_id' => auth()->id(), 'ad_id' => $ad->id]);
+        Cache::tags(['feed'])->flush();
+
+        try {
+            $users = User::all();
+            Mail::raw("Новое объявление: {$ad->title}", function ($message) use ($users) {
+                $message->to($users->pluck('email')->toArray())
+                        ->subject('Новое объявление на Boardy');
             });
+        } catch (\Throwable $e) {
+            Log::error('Failed to send notification emails: ' . $e->getMessage());
         }
 
         Metrics::$adsCreated++;
 
         try {
-            $redis = new \Redis();
-            $redis->connect('redis', 6379);
-            $redis->set('last_ad', $ad->id);
+            RabbitMQ::publish('new_ad_channel', [
+                'id' => $ad->id,
+                'title' => $ad->title,
+                'price' => $ad->price,
+            ]);
         } catch (\Throwable $e) {
+            Log::error('Failed to publish new_ad to RabbitMQ: ' . $e->getMessage());
+            throw $e;
         }
+
 
         return redirect('/ads/'.$ad->id)->with('status', 'Объявление опубликовано');
     }

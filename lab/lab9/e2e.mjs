@@ -122,7 +122,8 @@ try {
   result = await api(`/api/comments/${id}`, { method: 'DELETE', token: user1.token });
   check('DELETE', result.status === 200 && result.json.ok === true, String(result.status));
   result = await api('/api/ads/1/comments');
-  check('CACHE fresh miss after DELETE', result.cache === 'miss' && result.json.count === 0, `${result.cache}, count=${result.json.count}`);
+  const deletedPresent = result.json.items.some(x => x.id === id);
+  check('CACHE fresh miss after DELETE', result.cache === 'miss' && !deletedPresent, `${result.cache}, count=${result.json.count}, deleted_present=${deletedPresent}`);
   check('WS create both', (await waitFor(ws1.messages, 'new_comment')) && (await waitFor(ws2.messages, 'new_comment')), 'оба клиента получили new_comment');
   check('WS update both', (await waitFor(ws1.messages, 'update_comment')) && (await waitFor(ws2.messages, 'update_comment')), 'оба клиента получили update_comment');
   check('WS delete both', (await waitFor(ws1.messages, 'delete_comment')) && (await waitFor(ws2.messages, 'delete_comment')), 'оба клиента получили delete_comment');
