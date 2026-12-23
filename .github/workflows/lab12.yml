@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: '8.4'
       - name: Install PHP dependencies
         working-directory: services/php
         run: composer install --no-interaction --prefer-dist --no-progress
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: '8.4'
       - name: Install PHP dependencies
         working-directory: services/php
         run: composer install --no-interaction --prefer-dist --no-progress
