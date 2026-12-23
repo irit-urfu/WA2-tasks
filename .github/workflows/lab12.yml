@@ -1,0 +1,66 @@
+name: lab12-tests
+
+on: [push, pull_request]
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+      - name: Install PHP dependencies
+        working-directory: services/php
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Run PHP unit tests
+        working-directory: services/php
+        run: php artisan test --testsuite=Unit --log-junit=php-unit.xml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        working-directory: services/api
+        run: python -m pip install -r requirements.txt
+      - name: Run Python unit tests
+        working-directory: services/api
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -p 'test_*.py' -v | tee test-results.txt
+      - name: Upload unit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab12-unit-results
+          path: |
+            services/php/php-unit.xml
+            services/api/test-results.txt
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+      - name: Install PHP dependencies
+        working-directory: services/php
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Composer audit
+        working-directory: services/php
+        run: composer audit --format=plain
+      - uses: astral-sh/setup-uv@v6
+      - name: Python dependency audit
+        working-directory: services/api
+        run: uvx pip-audit -r requirements.txt
+      - name: Secret scan
+        run: uvx detect-secrets scan --disable-plugin KeywordDetector --all-files services/api/app services/php/app services/php/config services/php/routes lab/lab9/e2e.mjs lab/lab9/k8s lab/lab11/k8s lab/lab11/*.sh lab/lab11/*.mjs lab/lab12/*.mjs infra/nginx infra/tracing docker-compose.yml docker-compose.override.yml
+      - name: Upload audit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab12-audit-results
+          path: |
+            services/php/composer.lock
+            services/api/requirements.txt
