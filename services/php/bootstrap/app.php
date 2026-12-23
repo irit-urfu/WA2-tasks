@@ -17,7 +17,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'jwt' => \App\Http\Middleware\JwtAuth::class,
+            'rate.limit' => \App\Http\Middleware\RateLimit::class,
         ]);
+
+        $middleware->append(\App\Http\Middleware\AddRequestId::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

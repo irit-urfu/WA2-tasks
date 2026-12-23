@@ -3,13 +3,14 @@ import json
 import logging
 import os
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.auth import get_current_user
 from app.database import get_connection
 from app.events import redis_client
-from app.rabbitmq import publish_event
+from app.outbox import put_event
+from app.rate_limit import rate_limit
 
 router = APIRouter()
 logger = logging.getLogger("app.comments")
@@ -36,6 +37,7 @@ def serialize(row):
         "body": row["body"],
         "created_at": row["created_at"].isoformat(sep=" ", timespec="seconds"),
         "updated_at": row["updated_at"].isoformat(sep=" ", timespec="seconds"),
+        "edited_at": row["edited_at"].isoformat(sep=" ", timespec="seconds") if row["edited_at"] else None,
     }
 
 
@@ -44,7 +46,7 @@ def list_comments(ad_id: int):
     try:
         with db.cursor() as cur:
             cur.execute(
-                "SELECT id, ad_id, author_id, author_name, body, created_at, updated_at "
+                "SELECT id, ad_id, author_id, author_name, body, created_at, updated_at, edited_at "
                 "FROM comments WHERE ad_id=%s ORDER BY created_at, id",
                 (ad_id,),
             )
@@ -59,17 +61,19 @@ def create_comment(ad_id: int, user: dict, body: str):
     try:
         with db.cursor() as cur:
             cur.execute(
-                "INSERT INTO comments (ad_id, author_id, author_name, body) VALUES (%s, %s, %s, %s)",
+                "INSERT INTO comments (ad_id, author_id, author_name, body, edited_at) VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)",
                 (ad_id, user["id"], user["name"], body),
             )
             comment_id = cur.lastrowid
-        db.commit()
         with db.cursor() as cur:
             cur.execute(
-                "SELECT id, ad_id, author_id, author_name, body, created_at, updated_at FROM comments WHERE id=%s",
+                "SELECT id, ad_id, author_id, author_name, body, created_at, updated_at, edited_at FROM comments WHERE id=%s",
                 (comment_id,),
             )
-            return serialize(cur.fetchone())
+            comment = serialize(cur.fetchone())
+        put_event(db, "new_comment", {"comment": comment})
+        db.commit()
+        return comment
     finally:
         db.close()
 
@@ -84,14 +88,16 @@ def update_comment(comment_id: int, user: dict, body: str):
                 raise HTTPException(status_code=404, detail="Comment not found")
             if existing["author_id"] != user["id"]:
                 raise HTTPException(status_code=403, detail="Not your comment")
-            cur.execute("UPDATE comments SET body=%s WHERE id=%s", (body, comment_id))
-        db.commit()
+            cur.execute("UPDATE comments SET body=%s, edited_at=CURRENT_TIMESTAMP WHERE id=%s", (body, comment_id))
         with db.cursor() as cur:
             cur.execute(
-                "SELECT id, ad_id, author_id, author_name, body, created_at, updated_at FROM comments WHERE id=%s",
+                "SELECT id, ad_id, author_id, author_name, body, created_at, updated_at, edited_at FROM comments WHERE id=%s",
                 (comment_id,),
             )
-            return serialize(cur.fetchone())
+            comment = serialize(cur.fetchone())
+        put_event(db, "update_comment", {"comment": comment})
+        db.commit()
+        return comment
     finally:
         db.close()
 
@@ -107,6 +113,7 @@ def delete_comment(comment_id: int, user: dict):
             if existing["author_id"] != user["id"]:
                 raise HTTPException(status_code=403, detail="Not your comment")
             cur.execute("DELETE FROM comments WHERE id=%s", (comment_id,))
+        put_event(db, "delete_comment", {"ad_id": existing["ad_id"], "comment_id": comment_id})
         db.commit()
         return {"ad_id": existing["ad_id"], "comment_id": comment_id}
     finally:
@@ -146,10 +153,10 @@ async def comments_index(ad_id: int, response: Response):
 
 
 @router.post("/ads/{ad_id}/comments", status_code=201)
-async def comments_store(ad_id: int, data: CommentIn, user=Depends(get_current_user)):
+async def comments_store(ad_id: int, request: Request, data: CommentIn, user=Depends(get_current_user)):
+    await rate_limit(request, "comments", 5, 60, 60, str(user["id"]))
     comment = await asyncio.to_thread(create_comment, ad_id, user, data.body.strip())
     await invalidate_comments_cache(ad_id)
-    await publish_event("new_comment", {"comment": comment})
     return comment
 
 
@@ -157,7 +164,6 @@ async def comments_store(ad_id: int, data: CommentIn, user=Depends(get_current_u
 async def comments_update(comment_id: int, data: CommentIn, user=Depends(get_current_user)):
     comment = await asyncio.to_thread(update_comment, comment_id, user, data.body.strip())
     await invalidate_comments_cache(comment["ad_id"])
-    await publish_event("update_comment", {"comment": comment})
     return comment
 
 
@@ -165,5 +171,4 @@ async def comments_update(comment_id: int, data: CommentIn, user=Depends(get_cur
 async def comments_destroy(comment_id: int, user=Depends(get_current_user)):
     event = await asyncio.to_thread(delete_comment, comment_id, user)
     await invalidate_comments_cache(event["ad_id"])
-    await publish_event("delete_comment", event)
     return {"ok": True}

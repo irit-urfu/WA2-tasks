@@ -1,8 +1,8 @@
-fastapi==0.115.6
+fastapi==0.168.4
 uvicorn[standard]==0.34.0
 redis==5.2.1
 PyMySQL==1.1.1
-PyJWT==2.10.1
+PyJWT==2.15.1
 cryptography==50.0.2
 contextvars
 aio-pika==10.2.3
